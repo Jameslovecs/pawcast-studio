@@ -167,6 +167,8 @@ export async function restoreProject(file) {
   for (const s of p.shots) {
     s.image = mapping.get(s.image) || s.image;
     s.video = mapping.get(s.video) || s.video;
+    // Asset IDs change on import; recapture a continuation frame if needed.
+    s.preparedFrom = null;
     for (const t of s.takes) {
       t.video = mapping.get(t.video) || t.video;
       t.image = mapping.get(t.image) || t.image;

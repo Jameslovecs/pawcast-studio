@@ -47,6 +47,9 @@ import {
 } from "lucide";
 import {
   PRESETS,
+  MAX_SHOTS,
+  FILM_LENGTHS,
+  extendStoryboard,
   CASTS,
   CAMERAS,
   newProject,
@@ -82,7 +85,8 @@ import {
   connected,
   disconnect,
 } from "./providers.js";
-import { inspectVideo } from "./render.js";
+import { inspectVideo, extractVideoFrame } from "./render.js";
+import { generateShot, generateSequence, generationPlan } from "./sequence.js";
 import { AudioPreview } from "../audio.js";
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)],
@@ -159,11 +163,11 @@ let p = currentProject() || newProject(),
 const audio = new AudioPreview();
 $("#app").innerHTML =
   `<div class="app-shell"><aside class="sidebar"><a class="brand" href="./" aria-label="Pawcast home"><span class="brand-icon">${icon("paw-print")}</span><span>pawcast<small>CINEMA STUDIO</small></span></a><button class="button new-film" id="newFilm">${icon("plus")} New film</button><nav aria-label="Studio navigation"><button class="nav active" id="navStudio">${icon("clapperboard")} Studio <span class="nav-dot"></span></button><button class="nav" id="navLibrary">${icon("library")} Scene library</button><button class="nav" id="navProjects">${icon("folder-open")} My projects</button></nav><div class="sidebar-section"><span class="eyebrow">YOUR CAST</span><div id="sidebarCast"></div><button class="text-button" id="editCast">Edit characters</button></div><div class="sidebar-bottom"><div class="engine-pill">${icon("sparkles")} Real AI footage</div><p>Two little characters.<br>A whole world of stories.</p><button class="nav small" id="connection">${icon("settings-2")} Generation settings</button><button class="nav small" id="help">${icon("help-circle")} How it works</button><a class="nav small" href="https://github.com/Jameslovecs/pawcast-studio" target="_blank" rel="noopener">${icon("external-link")} Open source</a></div></aside>
-<div class="main-shell"><header class="topbar"><div class="breadcrumb">Workspace <span>/</span> <strong>Director’s room</strong></div><div class="top-actions"><span class="save-status" id="saveStatus">Saved on this device</span><button class="button quiet compact" id="backup">${icon("save")}<span>Back up</span></button><button class="button primary compact" id="exportTop">${icon("download")} Export film</button></div></header>
+<div class="main-shell"><header class="topbar"><div class="breadcrumb">Workspace <span>/</span> <strong>Director’s room</strong></div><div class="top-actions"><span class="save-status" id="saveStatus">Saved on this device</span><button class="button quiet compact" id="backup" aria-label="Back up project">${icon("save")}<span>Back up</span></button><button class="button primary compact" id="exportTop">${icon("download")} Export film</button></div></header>
 <main><section class="project-heading"><div><p class="eyebrow">SMALL CAST. CINEMATIC STORIES.</p><label class="sr-only" for="filmTitle">Film title</label><input id="filmTitle" class="title-input" maxlength="90" value="${esc(p.title)}"><p>Real characters. Rich scenes. Your next little film.</p></div><button class="button quiet" id="storyBrief">${icon("file-text")} Story brief</button></section>
 <div class="studio-grid"><section class="screening" aria-label="Film preview"><div class="screening-head"><div class="screen-label"><span class="status-dot"></span><span id="previewLabel">READY TO SCREEN</span></div><label class="ratio-label"><span class="sr-only">Aspect ratio</span><select id="ratio"><option>9:16</option><option>4:5</option><option>1:1</option><option>16:9</option></select></label></div><div class="screen-stage" id="stage"><div class="screen-glow"></div><div class="film-frame" id="filmFrame"><video id="player" playsinline preload="metadata" muted></video><img id="keyframe" alt="First frame of the selected scene"><div class="caption-overlay" id="captionOverlay"></div><span class="frame-badge" id="frameBadge"></span><button class="screen-play" id="screenPlay" aria-label="Play selected shot">${icon("play")}</button></div><div class="screen-side left">PAWCAST ORIGINAL</div><div class="screen-side right">A WORLD IN TWO PAWS</div></div><div class="transport"><button class="icon-button" id="play" aria-label="Play film">${icon("play")}</button><span class="timecode" id="timecode">0:00.0</span><input type="range" id="scrub" min="0" max="3.5" value="0" step="0.01" aria-label="Shot playback position"><span class="timecode total" id="shotDuration"></span><button class="icon-button" id="sound" aria-label="Enable soundtrack" aria-pressed="false">${icon("volume-x")}</button></div><div class="screening-foot"><span id="filmMeta"></span><span class="quality-note">Preview · original AI footage</span></div></section>
 <aside class="director" aria-label="Scene director"><div class="panel-tabs" role="tablist" aria-label="Director controls"><button role="tab" data-panel="scene" aria-selected="true">Scene</button><button role="tab" data-panel="cast" aria-selected="false">Cast</button><button role="tab" data-panel="finish" aria-selected="false">Finish</button></div><div id="directorPanel"></div><div class="generation-area"><div id="jobStatus" hidden aria-live="polite"></div><button class="button primary generate-button" id="generate">${icon("sparkles")} Generate video <span>3.5s</span></button><p class="generation-note">Free shared GPU · daily limits apply<br>Keep this tab open while generating.</p></div></aside></div>
-<section class="timeline-section"><div class="section-heading"><div><span class="eyebrow">THE SEQUENCE</span><h2>Your story, shot by shot.</h2></div><div class="section-actions"><button class="button quiet compact" id="importClip">${icon("upload")} Import clip</button><button class="button quiet compact" id="addShot">${icon("plus")} Add shot</button></div></div><div class="timeline" id="timeline" aria-label="Storyboard"></div><div class="timeline-foot"><span id="timelineMeta"></span><button class="text-button" id="promptPack">${icon("file-text")} Production brief</button></div></section>
+<section class="timeline-section"><div class="section-heading"><div><span class="eyebrow">THE SEQUENCE</span><h2>Your story, shot by shot.</h2></div><div class="section-actions"><button class="button light compact" id="extendFilm">${icon("film")} Make it longer</button><button class="button quiet compact" id="importClip">${icon("upload")} Import clip</button><button class="button quiet compact" id="addShot">${icon("plus")} Add shot</button></div></div><div class="sequence-progress"><div><strong id="sequenceReady"></strong><span id="sequencePlan"></span><progress id="filmProgress" max="1" value="0" aria-label="Film generation progress"></progress></div><button class="button primary compact" id="generateRemaining">${icon("sparkles")} Generate remaining shots</button></div><div class="timeline" id="timeline" aria-label="Storyboard"></div><div class="timeline-foot"><span id="timelineMeta"></span><button class="text-button" id="promptPack">${icon("file-text")} Production brief</button></div></section>
 <section class="share-card"><div class="share-heading"><span class="x-logo">𝕏</span><div><h2>Make a little noise.</h2><p>Give your film a caption worth stopping for.</p></div></div><label for="postCaption" class="sr-only">X post caption</label><textarea id="postCaption" maxlength="1000" rows="3">${esc(p.postCaption)}</textarea><div class="share-bottom"><span id="captionCount"></span><div><button class="button quiet compact" id="copyPost">${icon("copy")} Copy caption</button><button class="button light compact" id="openX">Open X composer ${icon("external-link")}</button></div></div><p class="micro">Download your film, then attach it in X. Posts are never sent automatically.</p></section><footer><span>Made for little stories with a life of their own.</span><div class="footer-links"><button class="text-button" id="footerSettings">Generation settings</button><button class="text-button" id="privacy">Privacy & credits</button></div></footer></main></div></div>
 <dialog id="modal"><header><div id="modalTitle"></div><button class="icon-button" id="closeModal" aria-label="Close dialog">${icon("x")}</button></header><div id="modalBody"></div></dialog><div id="toast" role="status" aria-live="polite"></div><input type="file" id="mediaInput" hidden><input type="file" id="projectInput" accept=".json,.pawcast,application/json" hidden>`;
 function toast(message) {
@@ -283,8 +287,14 @@ async function showShot() {
   $("#ratio").value = p.ratio;
   $("#previewLabel").textContent = s.video
     ? "READY TO SCREEN"
-    : "FIRST FRAME · NO VIDEO YET";
-  $("#frameBadge").textContent = s.video ? "AI-GENERATED FOOTAGE" : "KEYFRAME";
+    : s.needsFrame || (s.continueFrom && !s.preparedFrom)
+      ? "SCENE PLANNED · REFERENCE ONLY"
+      : "FIRST FRAME · NO VIDEO YET";
+  $("#frameBadge").textContent = s.video
+    ? "AI-GENERATED FOOTAGE"
+    : s.needsFrame || (s.continueFrom && !s.preparedFrom)
+      ? "SCENE REFERENCE"
+      : "KEYFRAME";
   $("#screenPlay").hidden = !s.video;
   $("#keyframe").hidden = !!s.video;
   player.hidden = !s.video;
@@ -381,13 +391,30 @@ function updateMeta() {
   const ready = readyShots(p).length,
     total = selectedShots(p).length;
   $("#filmMeta").textContent =
-    `${total} shot${total === 1 ? "" : "s"} · ${durationOf(p).toFixed(1)}s · ${p.ratio}`;
+    `${total} shot${total === 1 ? "" : "s"} · ${durationOf(p).toFixed(1)}s ${ready < total ? "planned" : "film"} · ${p.ratio}`;
   $("#timelineMeta").textContent =
     `${ready} of ${total} included shots have footage${ready < total ? " · unfinished shots must be generated or excluded before export" : ""}`;
   $("#captionCount").textContent = `${p.postCaption.length} / 280 characters`;
   $("#captionCount").classList.toggle("warning", p.postCaption.length > 280);
-  $("#generate span").textContent = `${shot()?.duration || 3.5}s`;
+  $("#generate span").textContent =
+    `${Number((shot()?.duration || 3.5).toFixed(2))}s`;
   $("#generate").disabled = busy();
+  const readyDuration = readyShots(p).reduce((sum, s) => sum + s.out - s.in, 0);
+  $("#sequenceReady").textContent =
+    `${readyDuration.toFixed(1)}s of footage ready`;
+  $("#sequencePlan").textContent =
+    ready < total
+      ? `${durationOf(p).toFixed(1)}s planned · ${total - ready} shots to generate`
+      : "Every included shot is ready to export";
+  $("#filmProgress").value = total ? ready / total : 0;
+  $("#generateRemaining").disabled = busy() || ready === total;
+  $("#generateRemaining").innerHTML =
+    `${icon("sparkles")} ${ready === total ? "All shots ready" : `Generate ${total - ready} remaining shot${total - ready === 1 ? "" : "s"}`}`;
+  for (const control of $$(
+    "#directorPanel input, #directorPanel textarea, #directorPanel select, #directorPanel button, #filmTitle, #postCaption, #ratio",
+  ))
+    control.disabled = busy();
+  refresh();
 }
 async function renderCast() {
   const cast = p.cast;
@@ -413,7 +440,17 @@ function renderPanel() {
         )
         .join(
           "",
-        )}</select></div><div><label class="field-label" for="duration">Generate</label><select id="duration">${[2, 3.5, 5].map((d) => `<option value="${d}" ${s.duration === d ? "selected" : ""}>${d} seconds</option>`).join("")}</select></div></div><div class="frame-tools"><button class="button quiet compact" id="reimagine">${icon("image")} Reimagine frame</button><button class="icon-button" id="uploadFrame" aria-label="Import a first-frame image">${icon("upload")}</button></div><p class="micro">Reimagine changes the location using your cast reference. Generate video animates the current frame.</p>${s.takes.length ? `<button class="text-button take-link" id="takes">${icon("film")} ${s.takes.length} previous take${s.takes.length === 1 ? "" : "s"}</button>` : ""}`;
+        )}</select></div><div><label class="field-label" for="duration">Generate</label><select id="duration">${[
+        ...new Set([2, 3.5, 5, s.duration]),
+      ]
+        .sort((a, b) => a - b)
+        .map(
+          (d) =>
+            `<option value="${d}" ${s.duration === d ? "selected" : ""}>${Number(d.toFixed(2))} seconds</option>`,
+        )
+        .join(
+          "",
+        )}</select></div></div><div class="frame-tools"><button class="button quiet compact" id="reimagine">${icon("image")} Reimagine frame</button><button class="icon-button" id="uploadFrame" aria-label="Import a first-frame image">${icon("upload")}</button></div><p class="micro">${s.continueFrom ? "Continues from the linked clip’s last frame. Generate video carries the scene forward; Reimagine starts a new scene." : s.needsFrame ? "Scene planned. Generate video will create its first frame, then animate it." : "Reimagine changes the location using your cast reference. Generate video animates the current frame."}</p>${s.takes.length ? `<button class="text-button take-link" id="takes">${icon("film")} ${s.takes.length} previous take${s.takes.length === 1 ? "" : "s"}</button>` : ""}`;
     bind("shotTitle", "title");
     bind("setting", "setting");
     bind("action", "action");
@@ -423,7 +460,13 @@ function renderPanel() {
     };
     $("#duration").onchange = (e) => {
       s.duration = Number(e.target.value);
+      if (!s.video) {
+        s.sourceDuration = s.duration;
+        s.in = 0;
+        s.out = s.duration;
+      }
       changed();
+      renderTimeline();
     };
     $("#reimagine").onclick = () => runGeneration("frame");
     $("#uploadFrame").onclick = () => chooseFile("frame");
@@ -527,7 +570,7 @@ async function renderTimeline() {
   const cards = await Promise.all(
     p.shots.map(
       async (s, i) =>
-        `<article class="shot-card ${i === selected ? "selected" : ""} ${!s.enabled ? "excluded" : ""}"><button class="shot-select" data-select="${i}" aria-label="Select shot ${i + 1}: ${esc(s.title)}" aria-pressed="${i === selected}"><div class="shot-thumbnail"><img src="${esc(await assetUrl(s.image))}" alt="${esc(s.title)}" loading="lazy"><span class="shot-index">${String(i + 1).padStart(2, "0")}</span><span class="shot-length">${(s.out - s.in).toFixed(1)}s</span><span class="shot-state ${s.video ? "ready" : ""}">${s.video ? icon("play") : "FRAME"}</span></div><div class="shot-copy"><strong>${esc(s.title)}</strong><span>${!s.enabled ? "Excluded" : s.video ? "Footage ready" : "Generate motion"}</span></div></button><div class="shot-actions"><button class="icon-button" data-move="${i}:-1" aria-label="Move shot ${i + 1} earlier" ${i === 0 ? "disabled" : ""}>${icon("chevron-left")}</button><button class="icon-button" data-duplicate="${i}" aria-label="Duplicate shot ${i + 1}">${icon("copy")}</button><button class="icon-button" data-remove="${i}" aria-label="Remove shot ${i + 1}" ${p.shots.length === 1 ? "disabled" : ""}>${icon("trash-2")}</button><button class="icon-button" data-move="${i}:1" aria-label="Move shot ${i + 1} later" ${i === p.shots.length - 1 ? "disabled" : ""}>${icon("chevron-right")}</button></div></article>`,
+        `<article class="shot-card ${i === selected ? "selected" : ""} ${!s.enabled ? "excluded" : ""}"><button class="shot-select" data-select="${i}" aria-label="Select shot ${i + 1}: ${esc(s.title)}" aria-pressed="${i === selected}"><div class="shot-thumbnail"><img src="${esc(await assetUrl(s.image))}" alt="${esc(s.title)}" loading="lazy"><span class="shot-index">${String(i + 1).padStart(2, "0")}</span><span class="shot-length">${(s.out - s.in).toFixed(1)}s</span><span class="shot-state ${s.video ? "ready" : ""}">${s.video ? icon("play") : s.needsFrame || (s.continueFrom && !s.preparedFrom) ? "PLAN" : "FRAME"}</span></div><div class="shot-copy"><strong>${esc(s.title)}</strong><span>${!s.enabled ? "Excluded" : s.video ? "Footage ready" : s.continueFrom ? "Continue previous clip" : s.needsFrame ? "Scene planned" : "Generate motion"}</span></div></button><div class="shot-actions"><button class="icon-button" data-move="${i}:-1" aria-label="Move shot ${i + 1} earlier" ${i === 0 ? "disabled" : ""}>${icon("chevron-left")}</button><button class="icon-button" data-duplicate="${i}" aria-label="Duplicate shot ${i + 1}">${icon("copy")}</button><button class="icon-button" data-remove="${i}" aria-label="Remove shot ${i + 1}" ${p.shots.length === 1 ? "disabled" : ""}>${icon("trash-2")}</button><button class="icon-button" data-move="${i}:1" aria-label="Move shot ${i + 1} later" ${i === p.shots.length - 1 ? "disabled" : ""}>${icon("chevron-right")}</button></div></article>`,
     ),
   );
   if (p !== current) return;
@@ -585,9 +628,9 @@ async function renderTimeline() {
   updateMeta();
 }
 function canAdd() {
-  if (p.shots.length >= 8) {
+  if (p.shots.length >= MAX_SHOTS) {
     toast(
-      "This film already has eight shots. Start another project for a longer story.",
+      `This film already has ${MAX_SHOTS} shots. Remove an unused shot to add another.`,
     );
     return false;
   }
@@ -718,12 +761,74 @@ function openProjects() {
   );
   $("#restoreProject").onclick = () => $("#projectInput").click();
 }
+function openExtend() {
+  if (guard()) return;
+  const current = durationOf(p);
+  const choices = [...FILM_LENGTHS, 120].filter((d) => d - current >= 2);
+  if (!choices.length) {
+    toast(
+      "This film is already near the two-minute export limit. Trim it or start a new film.",
+    );
+    return;
+  }
+  const defaultLength = choices.find((d) => d >= 30) || choices[0];
+  modal(
+    "Give the story more time.",
+    "Add new shots after the existing sequence. Your completed clips stay in place.",
+    `<div class="length-summary"><span>Current sequence</span><strong>${current.toFixed(1)} seconds</strong></div><label class="field-label" for="extendLength">Aim for</label><select id="extendLength">${choices.map((d) => `<option value="${d}" ${d === defaultLength ? "selected" : ""}>${d} seconds${d === 120 ? " · maximum" : ""}</option>`).join("")}</select><label class="field-label" for="extendMode">How should the story continue?</label><select id="extendMode"><option value="continuation">Continue the scene · use each clip’s final frame</option><option value="scenes">New scenes · use the master duo reference</option></select><div class="brief-note"><strong id="extendCount"></strong><p id="extendExplanation"></p></div><button class="button primary full" id="planExtension">${icon("film")} Add the next chapters</button><p class="micro">This creates an editable plan. New AI footage is generated when you start the shot queue. Free daily limits apply; character continuity can vary.</p>`,
+  );
+  const update = () => {
+    const count = Math.ceil((Number($("#extendLength").value) - current) / 5);
+    $("#extendCount").textContent = `${count} new shots · up to 5 seconds each`;
+    $("#extendExplanation").textContent =
+      $("#extendMode").value === "continuation"
+        ? "Each new clip begins with the last frame of its linked previous clip. Review the actions before generating; keep the same location for the smoothest joins."
+        : "Each scene gets a new first frame made from your original character reference, followed by a video. Review the locations and actions before generating.";
+  };
+  $("#extendLength").onchange = update;
+  $("#extendMode").onchange = update;
+  update();
+  $("#planExtension").onclick = () => {
+    try {
+      const target = Number($("#extendLength").value);
+      const added = extendStoryboard(p, target, $("#extendMode").value);
+      const firstIndex = p.shots.length;
+      p.shots.push(...added);
+      p.targetDuration = target;
+      persist();
+      closeModal();
+      selectShot(firstIndex);
+      toast(
+        `${added.length} new shots planned. Review them, then choose Generate remaining shots.`,
+      );
+    } catch (err) {
+      toast(err.message);
+    }
+  };
+}
+function openSequence() {
+  if (guard()) return;
+  const plan = generationPlan(p);
+  if (!plan.videos) {
+    toast("Every included shot already has footage.");
+    return;
+  }
+  modal(
+    "Bring the rest of the story to life.",
+    "One shot at a time. Every completed frame and clip is saved on this device.",
+    `<div class="queue-summary"><div><strong>${plan.videos}</strong><span>new video clips</span></div><div><strong>${plan.frames}</strong><span>new scene frames</span></div><div><strong>${durationOf(p).toFixed(1)}s</strong><span>planned film</span></div></div><ol class="queue-list">${plan.shots.map((s) => `<li><strong>${esc(s.title)}</strong><span>${Number(s.duration.toFixed(2))}s · ${s.continueFrom ? "continue linked clip" : s.needsFrame ? "create frame + video" : "animate ready frame"}</span></li>`).join("")}</ol><div class="brief-note"><strong>Free GPU capacity can run out before the film is complete.</strong><p>The queue stops at the first error. Come back after your allowance resets, then start the remaining shots. Keep this tab open; interrupted provider jobs cannot be resumed, but saved clips are skipped automatically.</p></div><p class="micro">References and prompts are sent to the public Hugging Face Spaces shown in Generation settings. No paid service is used.</p><button class="button primary full" id="startSequence">${icon("sparkles")} Generate remaining shots</button>`,
+  );
+  $("#startSequence").onclick = () => {
+    closeModal();
+    runGeneration("sequence");
+  };
+}
 function openBrief() {
   if (guard()) return;
   modal(
     "Start with a story.",
-    "Turn a topic into a three-shot outline, then direct each scene.",
-    `<label class="field-label" for="topic">What is your film about?</label><textarea id="topic" rows="3" maxlength="500" placeholder="Two cats launch an AI startup… and discover the real product is noodles.">${esc(p.topic)}</textarea><div class="topic-chips"><button data-topic="Two cats launch an AI startup, but the real product is noodles.">AI startup life</button><button data-topic="A slow morning growing something real while the internet moves too fast.">Slow living</button><button data-topic="Our co-founders discover the most important deadline is breakfast.">Deadline energy</button></div><div class="brief-note"><strong>Three beats, then your direction.</strong><p>The outline is a local story scaffold. New visuals are generated only when you choose Reimagine frame and Generate video. Existing footage is saved in your current project.</p></div><button class="button primary full" id="createBoard">${icon("clapperboard")} Create a new storyboard</button><button class="button quiet full" id="findIdeas">${icon("search")} Browse current tech headlines</button>`,
+    "Build a 15, 30 or 60-second story, then generate the scenes in order.",
+    `<label class="field-label" for="topic">What is your film about?</label><textarea id="topic" rows="3" maxlength="500" placeholder="Two cats launch an AI startup… and discover the real product is noodles.">${esc(p.topic)}</textarea><div class="topic-chips"><button data-topic="Two cats launch an AI startup, but the real product is noodles.">AI startup life</button><button data-topic="A slow morning growing something real while the internet moves too fast.">Slow living</button><button data-topic="Our co-founders discover the most important deadline is breakfast.">Deadline energy</button></div><label class="field-label" for="filmLength">Planned film length</label><select id="filmLength">${FILM_LENGTHS.map((d) => `<option value="${d}" ${d === (p.targetDuration || 30) ? "selected" : ""}>${d} seconds · ${d / 5} scenes</option>`).join("")}</select><div class="brief-note"><strong>A beginning, a little trouble, a shared payoff.</strong><p>This editable outline is created locally. Generate remaining shots creates each scene from the master duo image, then its video. Free GPU limits may require more than one day; completed frames and clips are saved. Your current film stays in My projects.</p></div><button class="button primary full" id="createBoard">${icon("clapperboard")} Create a new storyboard</button><button class="button quiet full" id="findIdeas">${icon("search")} Browse current tech headlines</button>`,
   );
   $$("[data-topic]").forEach(
     (b) => (b.onclick = () => ($("#topic").value = b.dataset.topic)),
@@ -740,13 +845,16 @@ function openBrief() {
     p.id = uid();
     p.topic = topic;
     p.title = topic.split(/[.!?]/)[0].slice(0, 65) || "A new little story";
-    p.shots = makeStoryboard(p);
+    p.targetDuration = Number($("#filmLength").value);
+    p.shots = makeStoryboard(p, p.targetDuration);
     p.postCaption = `${topic}\nAI-generated with Pawcast. #AIVideo`;
     selected = 0;
     persist();
     closeModal();
     syncProject();
-    toast("Your three-shot outline is ready. Direct and generate each scene.");
+    toast(
+      `Your ${p.targetDuration}-second plan is ready. Review the scenes, then generate remaining shots.`,
+    );
   };
   $("#findIdeas").onclick = showTrends;
 }
@@ -842,6 +950,9 @@ $("#mediaInput").onchange = async (ev) => {
         keepTake();
         shot().image = ref;
         shot().video = null;
+        shot().continueFrom = null;
+        shot().preparedFrom = null;
+        shot().needsFrame = false;
         toast("First frame imported. Generate video to animate it.");
       }
     }
@@ -905,10 +1016,40 @@ async function openTakes() {
     $("#downloadSource").onclick = async () =>
       download(await assetBlob(s.video), `${basename()}-source.mp4`);
 }
+async function storeGenerated(blob) {
+  try {
+    return await putAsset(blob);
+  } catch {
+    download(
+      blob,
+      `${basename()}-recovered.${blob.type.startsWith("video/") ? "mp4" : "png"}`,
+    );
+    throw new Error(
+      "Browser storage is full. The generated result was downloaded so you can keep it. Back up your project before freeing space.",
+    );
+  }
+}
+function generationIO() {
+  return {
+    assetBlob,
+    putAsset: storeGenerated,
+    generateFrame,
+    generateVideo,
+    inspectVideo,
+    extractFrame: extractVideoFrame,
+    save: async () => {
+      clearTimeout(dirtyTimer);
+      saveProject(p);
+      $("#saveStatus").textContent = "Saved on this device";
+      renderTimeline();
+      updateMeta();
+    },
+  };
+}
 async function runGeneration(kind) {
   if (guard()) return;
   const s = shot();
-  if (!s.action.trim() || !s.setting.trim()) {
+  if (kind !== "sequence" && (!s.action.trim() || !s.setting.trim())) {
     toast("Describe the setting and what each animal does first.");
     return;
   }
@@ -917,10 +1058,14 @@ async function runGeneration(kind) {
   job = { controller: new AbortController(), kind, started: Date.now() };
   const currentJob = job;
   const label =
-    kind === "video" ? "Generating motion" : "Reimagining the scene";
+    kind === "sequence"
+      ? "Generating your sequence"
+      : kind === "video"
+        ? "Generating motion"
+        : "Reimagining the scene";
   $("#jobStatus").hidden = false;
   $("#jobStatus").innerHTML =
-    `<div class="job-title"><span class="spinner"></span><strong>${label}</strong><span id="elapsed">0s</span></div><p id="jobMessage">Preparing your reference…</p><button class="text-button" id="stopWaiting">${icon("stop-circle")} Stop waiting</button>`;
+    `<div class="job-title"><span class="spinner"></span><strong>${label}</strong><span id="elapsed">0s</span></div><p id="jobMessage">Preparing your reference…</p><progress id="queueProgress" max="1" value="0" aria-label="Shot queue progress" ${kind === "sequence" ? "" : "hidden"}></progress><button class="text-button" id="stopWaiting">${icon("stop-circle")} Stop waiting</button>`;
   $("#stopWaiting").onclick = () => {
     currentJob.controller.abort();
     $("#stopWaiting").disabled = true;
@@ -931,66 +1076,64 @@ async function runGeneration(kind) {
         `${Math.floor((Date.now() - currentJob.started) / 1000)}s`;
   }, 1000);
   updateMeta();
-  $("#reimagine")?.setAttribute("disabled", "");
   refresh();
+  const onStatus = (message) => {
+    if ($("#jobMessage")) $("#jobMessage").textContent = message;
+  };
+  const options = { signal: currentJob.controller.signal, onStatus };
   try {
-    const onStatus = (message) => {
-      if ($("#jobMessage")) $("#jobMessage").textContent = message;
-    };
-    const result =
-      kind === "video"
-        ? await generateVideo(await assetBlob(s.image), motionPrompt(p, s), {
-            duration: s.duration,
-            signal: currentJob.controller.signal,
-            onStatus,
-          })
-        : await generateFrame(
-            await assetBlob(p.cast.reference),
-            framePrompt(p, s),
-            { signal: currentJob.controller.signal, onStatus },
+    if (kind === "sequence") {
+      await generateSequence(p, generationIO(), {
+        signal: options.signal,
+        onProgress: ({ shot: current, completed, total, message }) => {
+          const index = p.shots.findIndex((s) => s.id === current.id);
+          if (selected !== index) {
+            selected = index;
+            renderPanel();
+            showShot();
+          }
+          onStatus(
+            `${completed} of ${total} saved · ${current.title}: ${message}`,
           );
-    let ref;
-    try {
-      ref = await putAsset(result.blob);
-    } catch {
-      download(
-        result.blob,
-        `${basename()}-recovered.${kind === "video" ? "mp4" : "webp"}`,
-      );
-      throw new Error(
-        "Generation finished, but browser storage is full. The result was downloaded so you can keep it.",
-      );
-    }
-    keepTake();
-    if (kind === "video") {
-      const meta = await inspectVideo(result.blob);
-      Object.assign(s, {
-        video: ref,
-        sourceDuration: meta.duration,
-        in: 0,
-        out: meta.duration,
-        provenance: result.provenance,
+          $("#queueProgress").value = completed / total;
+        },
       });
+    } else if (kind === "video") {
+      await generateShot(p, s, generationIO(), { ...options, overwrite: true });
     } else {
-      s.image = ref;
-      s.video = null;
+      const result = await generateFrame(
+        await assetBlob(p.cast.reference),
+        framePrompt(p, s),
+        options,
+      );
+      const ref = await storeGenerated(result.blob);
+      keepTake();
+      Object.assign(s, {
+        image: ref,
+        video: null,
+        needsFrame: false,
+        continueFrom: null,
+        preparedFrom: null,
+      });
+      saveProject(p);
     }
-    persist();
+    const message =
+      kind === "sequence"
+        ? "All included shots are ready. Export your longer film."
+        : kind === "video"
+          ? "Your new take is saved."
+          : "New frame saved. Ready for motion.";
     $("#jobStatus").innerHTML =
-      `<div class="job-success">${icon("check-circle-2")} ${kind === "video" ? "Your new take is ready." : "New frame saved. Ready for motion."}</div>`;
-    toast(
-      kind === "video"
-        ? "Real AI footage saved. Preview your new take."
-        : "Scene reimagined with the master character reference.",
-    );
+      `<div class="job-success">${icon("check-circle-2")} ${message}</div>`;
+    toast(message);
   } catch (err) {
     if (err.name === "AbortError") {
       $("#jobStatus").innerHTML =
-        "<p>Stopped waiting. The provider may still finish the job; quota is not guaranteed to be refunded.</p>";
+        "<p>Stopped waiting. Completed clips are saved. The current provider job may still finish; quota may not be refunded. Start remaining shots when you are ready.</p>";
     } else {
       lastError = err;
       $("#jobStatus").innerHTML =
-        `<div class="job-error"><strong>${err.kind === "quota" ? "Today’s free GPU allowance is used up." : "Generation could not finish."}</strong><p>${esc(err.message)}</p><p>Your frames, clips and previous takes are safe.</p><button class="text-button" id="quotaHelp">${err.kind === "quota" ? "Free quota & account options" : "Generation help"}</button></div>`;
+        `<div class="job-error"><strong>${err.kind === "quota" ? "The free GPU allowance is used up." : "Generation stopped."}</strong><p>${esc(err.message)}</p><p>Saved frames and clips are kept. Start remaining shots later to continue from the first unfinished shot.</p><button class="text-button" id="quotaHelp">${err.kind === "quota" ? "Free quota & account options" : "Generation help"}</button></div>`;
       $("#quotaHelp").onclick = openConnection;
     }
   } finally {
@@ -1003,6 +1146,7 @@ async function runGeneration(kind) {
     refresh();
   }
 }
+
 function openConnection() {
   modal(
     "Free generation, with clear limits.",
@@ -1035,7 +1179,7 @@ function openHelp() {
   modal(
     "From a little idea to a real film.",
     "Pawcast uses generative image and video models, then edits the footage in your browser.",
-    `<div class="help-steps"><div><span>1</span><h3>Choose your duo</h3><p>Start with the cats or dogs, or import one image containing your own two characters.</p></div><div><span>2</span><h3>Direct the scene</h3><p>Choose a detailed reference frame. Describe a location and one clear action for each animal. Reimagine frame creates a new scene from the master cast image.</p></div><div><span>3</span><h3>Generate real motion</h3><p>Generate video animates the current frame. Keep this tab open. Previous takes are retained; failed requests never replace completed footage.</p></div><div><span>4</span><h3>Make the final cut</h3><p>Arrange shots, trim clips, add captions and a soundtrack, then export MP4. Copy the post caption and attach the film in X.</p></div></div><div class="brief-note"><strong>What to expect</strong><p>Generative models can drift in identity or produce imperfect paws and props. Short, specific actions work best. The free shared GPUs have quotas and no uptime guarantee; every visitor can still edit and export the included real footage.</p></div><button class="button quiet full" id="helpSettings">Generation settings & free account</button>`,
+    `<div class="help-steps"><div><span>1</span><h3>Choose your duo</h3><p>Start with the cats or dogs, or import one image containing your own two characters.</p></div><div><span>2</span><h3>Direct the scene</h3><p>Choose a detailed reference frame. Describe a location and one clear action for each animal. Reimagine frame creates a new scene from the master cast image.</p></div><div><span>3</span><h3>Generate real motion</h3><p>Use Make it longer to continue a clip into a 15, 30 or 60-second film, or choose a duration in Story brief for a new story. Generate remaining shots runs the queue in order and saves each result. Start it again after an interruption to skip completed footage. Keep this tab open.</p></div><div><span>4</span><h3>Make the final cut</h3><p>Arrange shots, trim clips, add captions and a soundtrack, then export MP4. Copy the post caption and attach the film in X.</p></div></div><div class="brief-note"><strong>What to expect</strong><p>Generative models can drift in identity or produce imperfect paws and props. Short, specific actions work best. The free shared GPUs have quotas and no uptime guarantee; every visitor can still edit and export the included real footage.</p></div><button class="button quiet full" id="helpSettings">Generation settings & free account</button>`,
   );
   $("#helpSettings").onclick = openConnection;
 }
@@ -1043,7 +1187,7 @@ function openPrivacy() {
   modal(
     "Your films, your device.",
     "No Pawcast account. No analytics. No server holding your projects.",
-    `<div class="prose"><p>Projects and media are saved in local browser storage. Clearing site data removes them. Use Back up to export a portable project with its media.</p><p>When you choose Reimagine frame or Generate video, the selected image and prompt are sent directly to the named public Hugging Face Space. Do not upload private material you do not want processed there. Third-party retention and policies apply.</p><p>Optional Hugging Face credentials remain in memory and are sent only to Hugging Face and the two generation Spaces. They are not saved in local storage, project backups, or Pawcast servers.</p><p>Sample characters and first frames were originally created with OpenAI image generation. Sample motion was generated with Wan 2.2. The greenhouse reference was edited with FLUX.2 Klein. No footage, music or characters were taken from the reference YouTube channel. Synthesized music is original.</p><p>Code is MIT licensed. Model providers and library licenses are listed in the <a href="https://github.com/Jameslovecs/pawcast-studio" target="_blank" rel="noopener">public repository</a>. Pawcast is an independent project, unaffiliated with Maoziqi, Hugging Face or X.</p></div>`,
+    `<div class="prose"><p>Projects and media are saved in local browser storage. Clearing site data removes them. Use Back up to export a portable project with its media.</p><p>When you choose Reimagine frame, Generate video or Generate remaining shots, the selected image and prompt are sent directly to the named public Hugging Face Space. Do not upload private material you do not want processed there. Third-party retention and policies apply.</p><p>Optional Hugging Face credentials remain in memory and are sent only to Hugging Face and the two generation Spaces. They are not saved in local storage, project backups, or Pawcast servers.</p><p>Sample characters and first frames were originally created with OpenAI image generation. Sample motion was generated with Wan 2.2. The greenhouse reference was edited with FLUX.2 Klein. No footage, music or characters were taken from the reference YouTube channel. Synthesized music is original.</p><p>Code is MIT licensed. Model providers and library licenses are listed in the <a href="https://github.com/Jameslovecs/pawcast-studio" target="_blank" rel="noopener">public repository</a>. Pawcast is an independent project, unaffiliated with Maoziqi, Hugging Face or X.</p></div>`,
   );
 }
 function openExport() {
@@ -1144,7 +1288,7 @@ async function backup() {
   }
 }
 function productionBrief() {
-  const text = `PAWCAST CINEMA — ${p.title}\n\nSTORY\n${p.topic}\n\nCAST\n${p.cast.name}\n${p.cast.description}\n\n${p.shots.map((s, i) => `SHOT ${i + 1}: ${s.title}\nFRAME PROMPT\n${framePrompt(p, s)}\n\nMOTION PROMPT\n${motionPrompt(p, s)}\n\nCAPTION\n${s.caption}\n`).join("\n")}\nX POST\n${p.postCaption}`;
+  const text = `PAWCAST CINEMA — ${p.title}\n\nSTORY\n${p.topic}\n\nCAST\n${p.cast.name}\n${p.cast.description}\n\n${p.shots.map((s, i) => `SHOT ${i + 1}: ${s.title} (${s.duration.toFixed(2)}s requested)\nFIRST FRAME\n${s.continueFrom ? `Use the final frame at the trimmed out-point of shot ${p.shots.findIndex((x) => x.id === s.continueFrom) + 1}; keep the same scene and characters.` : framePrompt(p, s)}\n\nMOTION PROMPT\n${motionPrompt(p, s)}\n\nCAPTION\n${s.caption}\n`).join("\n")}\nX POST\n${p.postCaption}`;
   modal(
     "Your production brief.",
     "Character direction, scene prompts and captions in one place.",
@@ -1161,6 +1305,7 @@ function productionBrief() {
 $$("[data-panel]").forEach(
   (b) =>
     (b.onclick = () => {
+      if (guard()) return;
       panel = b.dataset.panel;
       renderPanel();
     }),
@@ -1170,6 +1315,8 @@ $("#navStudio").onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
 $("#navLibrary").onclick = openLibrary;
 $("#navProjects").onclick = openProjects;
 $("#addShot").onclick = openLibrary;
+$("#extendFilm").onclick = openExtend;
+$("#generateRemaining").onclick = openSequence;
 $("#editCast").onclick = () => {
   panel = "cast";
   renderPanel();

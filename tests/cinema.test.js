@@ -85,8 +85,8 @@ test("previous takes retain their frame, media and duration after save validatio
 test("project import rejects unsupported versions and excessively large storyboards", () => {
   assert.throws(() => validateProject({ version: 1, shots: [{}] }));
   const p = newProject();
-  p.shots = Array.from({ length: 9 }, () => newShot(PRESETS[0]));
-  assert.throws(() => validateProject(p), /eight/);
+  p.shots = Array.from({ length: 33 }, () => newShot(PRESETS[0]));
+  assert.throws(() => validateProject(p), /32/);
 });
 test("new storyboards are explicitly ungenerated and preserve separate scene direction", () => {
   const p = newProject("dogs");

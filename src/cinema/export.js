@@ -13,7 +13,13 @@ import {
   canEncodeAudio,
 } from "mediabunny";
 import { assetBlob } from "./storage.js";
-import { selectedShots, durationOf } from "./model.js";
+import {
+  selectedShots,
+  durationOf,
+  MAX_FILM_SECONDS,
+  EXPORT_FPS,
+  shotFrames,
+} from "./model.js";
 import { dimensions, drawFrame } from "./render.js";
 import { soundtrack } from "../audio.js";
 export async function exportFilm(
@@ -21,7 +27,7 @@ export async function exportFilm(
   { quality = 720, format = "mp4", onProgress = () => {}, signal } = {},
 ) {
   const shots = selectedShots(project);
-  if (durationOf(project) > 120)
+  if (durationOf(project) > MAX_FILM_SECONDS + 0.000001)
     throw new Error(
       "Keep the finished film under two minutes. Trim or exclude longer shots.",
     );
@@ -32,7 +38,7 @@ export async function exportFilm(
   const { width, height } = dimensions(project.ratio, quality),
     codec = format === "mp4" ? "avc" : "vp9",
     audioCodec = format === "mp4" ? "aac" : "opus",
-    fps = 24,
+    fps = EXPORT_FPS,
     bitrate = quality >= 1080 ? 7e6 : 4e6;
   if (!(await canEncodeVideo(codec, { width, height, bitrate })))
     throw new Error(
@@ -72,10 +78,7 @@ export async function exportFilm(
   }
   let started = false;
   const inputs = [];
-  let totalFrames = shots.reduce(
-      (a, s) => a + Math.round((s.out - s.in) * fps),
-      0,
-    ),
+  let totalFrames = shots.reduce((a, s) => a + shotFrames(s), 0),
     frame = 0;
   try {
     await output.start();
@@ -110,7 +113,7 @@ export async function exportFilm(
           `Shot ${i + 1} cannot be decoded by this browser. Import an H.264 MP4 instead.`,
         );
       const sink = new CanvasSink(track, { poolSize: 2 });
-      const frames = Math.max(1, Math.round((shot.out - shot.in) * fps));
+      const frames = shotFrames(shot);
       const timestamps = Array.from({ length: frames }, (_, j) =>
         Math.min(shot.in + j / fps, shot.out - 0.001),
       );

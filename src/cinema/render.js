@@ -105,3 +105,41 @@ export async function inspectVideo(blob) {
     input.dispose();
   }
 }
+
+export async function extractVideoFrame(blob, endTime) {
+  const { Input, BlobSource, ALL_FORMATS, CanvasSink } = await import(
+    "mediabunny"
+  );
+  const input = new Input({
+    source: new BlobSource(blob),
+    formats: ALL_FORMATS,
+  });
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    if (!track || !(await track.canDecode()))
+      throw new Error(
+        "This browser cannot read the previous clip. Try desktop Chrome or Edge.",
+      );
+    const duration = await input.computeDuration();
+    // Pick the last displayed frame before the trimmed cut, never a blank end frame.
+    const frame = await new CanvasSink(track, { poolSize: 1 }).getCanvas(
+      Math.max(0, Math.min(endTime, duration) - 0.001),
+    );
+    if (!frame)
+      throw new Error("Could not read the previous clip’s final frame.");
+    const canvas = frame.canvas;
+    if (canvas.convertToBlob)
+      return await canvas.convertToBlob({ type: "image/png" });
+    return await new Promise((resolve, reject) =>
+      canvas.toBlob(
+        (blob) =>
+          blob
+            ? resolve(blob)
+            : reject(new Error("Could not save the continuation frame.")),
+        "image/png",
+      ),
+    );
+  } finally {
+    input.dispose();
+  }
+}

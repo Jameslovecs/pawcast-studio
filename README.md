@@ -25,7 +25,7 @@ Editing, sample footage, imports, backups and exports need no account or GPU all
 2. Describe a location and one clear action for each animal.
 3. **Reimagine frame** creates a new setting using the master duo reference (FLUX.2 Klein 4B).
 4. **Generate video** animates the current frame (Wan 2.2 A14B + Lightx2v).
-5. Arrange, trim and caption up to eight shots. Previous takes remain available.
+5. Arrange, trim and caption up to 32 shots, with a two-minute export limit. Previous takes remain available.
 
 Each frame edit uses the original master duo image, reducing cumulative character drift. Identity and anatomy are still probabilistic; inspect each take.
 
@@ -35,11 +35,24 @@ An optional **free personal Hugging Face read token** uses the account's larger 
 
 Keep the tab open during generation. Results are not durably replayable after disconnect. **Stop waiting** sends best-effort cancellation, but running GPU work and quota use may continue.
 
+## Make it longer (v2.1)
+
+- **Make it longer** adds a plan after your current sequence. Pick 15, 30 or 60 seconds, or extend up to two minutes.
+- **Continue the scene** extracts the linked previous clip’s final frame at its trimmed out-point, then uses that image to generate the next clip. It does not repeat or slow down the old video. Continuity is model-dependent, not guaranteed.
+- **New scenes** creates each first frame from the original character reference before animating it.
+- **Story brief** offers 15/30/60-second outlines with 3/6/12 distinct story beats. These are editable local templates, not an LLM-generated script.
+- **Generate remaining shots** reviews the workload, then runs sequentially. Each completed frame and clip is saved immediately. A quota/network error stops the queue. Reopening and starting again skips completed clips and retains prepared frames. An interrupted provider job itself is not resumable.
+- The progress strip separates **footage ready** from **planned runtime**. A plan is not a completed video. Keep linked continuation shots in order; broken dependencies stop before GPU submission.
+
+Existing v2 projects and backups remain compatible. Requested film lengths are targets: source availability and 24 fps rounding can slightly change the final duration. SRT timestamps use the same frame rounding as video export.
+
+The 30-second and 60-second export paths were verified with repeated sample footage explicitly labeled as QA fixtures. Those files are not presented as new AI narratives. A fresh longer sample remains blocked by the exhausted free generation allowance; no paid service is enabled.
+
 ## Features
 
 - Original cat and dog duos, detailed photoreal scenes, reference-based image editing and real video generation.
 - New takes of 2, 3.5 or 5 seconds, editable actions and camera direction.
-- Three-beat story scaffolds from a topic, explicitly local templates rather than an LLM.
+- 15/30/60-second story scaffolds, final-frame continuations, and a resumable sequence workflow that skips saved clips.
 - Optional recent Hacker News headlines with source links; these are not X trends.
 - First-frame/video imports, previous takes, shot ordering, duplication, trimming and exclusion.
 - 9:16, 4:5, 1:1 and 16:9; captions with style/placement controls.
@@ -83,6 +96,7 @@ Upload `dist/` to an HTTPS static host. For a subdirectory, build with `npm run 
 | `src/cinema/main.js`      | Interface, project management, preview and generation/export flows             |
 | `src/cinema/model.js`     | Validated schema, presets, character/scene prompts, timing and story scaffolds |
 | `src/cinema/providers.js` | Actual Gradio APIs, SSE, quota errors, cancellation, free-account guard        |
+| `src/cinema/sequence.js`  | Saved sequential generation, continuation dependencies and recovery            |
 | `src/cinema/storage.js`   | LocalStorage metadata, IndexedDB binaries, portable backups                    |
 | `src/cinema/render.js`    | Media validation, aspect ratios and caption compositing                        |
 | `src/cinema/export.js`    | Mediabunny frame decoding and WebCodecs MP4/WebM output                        |

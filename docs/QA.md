@@ -42,3 +42,18 @@ Production build succeeded. The upstream Mediabunny package emits non-blocking R
 - No paid generation, subscription, X post or automatic social publishing occurred.
 
 Original ready-to-share sample exports are in `public/cinema/cats-finished.mp4` and `public/cinema/dogs-finished.mp4`. The raw model outputs remain separately available.
+
+## v2.1 longer-film verification
+
+- Unit suite: 27 passing tests, including 15/30/60-second plans for both species, continuation links, all-or-nothing validation before submission, cancellation, failed replacements, and resuming after quota failure without regenerating saved clips/frames.
+- Chrome UI: extended the ready cat clip to a 30-second plan (six new continuation shots), reviewed the queue and started it. The final frame was extracted and saved. The real provider returned its exhausted ZeroGPU runs limit; the queue stopped, preserved the existing video and exposed account/help options. No automatic retry or paid fallback.
+- Created a 60-second / 12-scene storyboard through the UI; it survived reload. Planned runtime and completed footage are shown separately.
+- Final-frame extraction: a trim at 2.5 seconds produced a valid 480 × 832 PNG (752,082 bytes).
+- Actual browser MP4 export of a **30-second QA fixture**: 720 × 1280, H.264, 24 fps, synthesized AAC soundtrack, 9 shots, 15,460,677 bytes. Video duration exactly 30 seconds; container 30.080 seconds due to audio encoder padding. Last SRT cue ends at 00:00:30,000.
+- Actual browser MP4 export of a **60-second QA fixture**: 720 × 1280, H.264, 24 fps, synthesized AAC soundtrack, 18 shots, 30,887,078 bytes. Video duration exactly 60 seconds; container 60.0747 seconds. Last SRT cue ends at 00:01:00,000.
+- These fixtures repeat the bundled source clip and label that fact in every caption. They test export length and media integrity; they are not additional generated scenes or a longer narrative demo. Development fixtures are under ignored `.local/` and excluded from production.
+- Fresh multi-shot generation still needs available free GPU quota or separately approved capacity. Queue recovery is unit-tested with injected providers; successful multi-job live GPU generation could not be tested after quota exhaustion.
+
+- Both longer exported MP4s were decoded end to end with FFmpeg without errors. The 60-second file contains 1,440 video frames and stereo 48 kHz audio.
+- The live app was tested inside a 390 × 844 development iframe: story planning and queue dialogs fit within a 352-pixel dialog, with document width/scroll width both 390 pixels. The browser viewport override did not affect the extension tab, so this iframe was used for responsive verification instead. This is browser layout QA, not a physical-phone export test.
+- A downloaded backup after the real quota error contained seven shots, all six continuation links, and the captured frame asset. It contained no credential fields. Browser reload retained the prepared frame and original video.

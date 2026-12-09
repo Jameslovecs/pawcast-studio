@@ -1,4 +1,10 @@
 export const VERSION = 2;
+export const MAX_SHOTS = 32;
+export const MAX_FILM_SECONDS = 120;
+export const FILM_LENGTHS = [15, 30, 60];
+export const EXPORT_FPS = 24;
+export const shotFrames = (s) =>
+  Math.max(1, Math.round((s.out - s.in) * EXPORT_FPS));
 export const PRESETS = [
   {
     id: "noodles",
@@ -95,6 +101,9 @@ export function newShot(preset, ready = true) {
     in: 0,
     out: preset.duration || 3.5,
     duration: 3.5,
+    needsFrame: false,
+    continueFrom: null,
+    preparedFrom: null,
     takes: [],
     enabled: true,
   };
@@ -113,6 +122,7 @@ export function newProject(species = "cats", ready = true) {
     species,
     cast: { ...cast },
     ratio: "9:16",
+    targetDuration: 30,
     music: "cozy",
     captions: true,
     captionPosition: "bottom",
@@ -143,8 +153,8 @@ export function validateProject(raw) {
     !raw.shots.length
   )
     throw new Error("Choose a Pawcast Cinema project file.");
-  if (raw.shots.length > 8)
-    throw new Error("A project can contain up to eight shots.");
+  if (raw.shots.length > MAX_SHOTS)
+    throw new Error(`A project can contain up to ${MAX_SHOTS} shots.`);
   const species = raw.species === "dogs" ? "dogs" : "cats",
     base = newProject(species);
   const p = {
@@ -152,6 +162,7 @@ export function validateProject(raw) {
     id: /^[a-f\d-]{36}$/i.test(raw.id) ? raw.id : uid(),
     title: clean(raw.title, 90) || "Untitled film",
     topic: clean(raw.topic, 500),
+    targetDuration: clip(Number(raw.targetDuration) || 30, 2, MAX_FILM_SECONDS),
     species,
     ratio: ["9:16", "1:1", "16:9", "4:5"].includes(raw.ratio)
       ? raw.ratio
@@ -190,6 +201,11 @@ export function validateProject(raw) {
       in: start,
       out: end,
       duration: clip(Number(s.duration) || 3.5, 2, 5),
+      needsFrame: s.needsFrame === true,
+      continueFrom: /^[a-f\d-]{36}$/i.test(s.continueFrom || "")
+        ? s.continueFrom
+        : null,
+      preparedFrom: clean(s.preparedFrom, 200) || null,
       enabled: s.enabled !== false,
       takes: (Array.isArray(s.takes) ? s.takes : [])
         .slice(-5)
@@ -210,6 +226,8 @@ export function validateProject(raw) {
         : null,
     };
   });
+  if (new Set(p.shots.map((s) => s.id)).size !== p.shots.length)
+    throw new Error("This project contains duplicate shot IDs.");
   return p;
 }
 export function selectedShots(p) {
@@ -242,9 +260,9 @@ export function framePrompt(p, s) {
   return `Create a photorealistic live-action film frame of EXACTLY TWO ${p.species}, using the attached master duo image for identity. ${p.cast.description} Preserve both animals' exact face, coat markings, body proportions, eyes and clothing. Setting: ${s.setting}. Story context: ${p.topic}. Action staged at its beginning: ${s.action}. Both characters clearly visible together, realistic animal paws and anatomy. Rich layered location, tactile props, believable light and shadows, cinematic 35mm photography, detailed natural fur, subtle depth of field. Vertical framing with room for both heads and paws. No human hands, extra animals, text, subtitles, logos, watermark, cartoon, toy look or CGI. Change the environment to the requested setting while retaining both character identities.`;
 }
 export function motionPrompt(p, s) {
-  return `A continuous cinematic live-action shot of exactly two realistic ${p.species}. ${s.action} Camera: ${CAMERAS[s.camera]}. Preserve both characters' identities, fur markings, clothing and all scene details from the first frame. Natural blinking, ear movement and expressive body language. Believable contact between animal paws and props. Realistic environmental movement and depth. No cut, no text, no speech, no extra animals, no human hands.`;
+  return `A continuous cinematic live-action shot of exactly two realistic ${p.species}. Character identities: ${p.cast.description} ${s.action} Camera: ${CAMERAS[s.camera]}. Preserve both characters' identities, fur markings, clothing and all scene details from the first frame. Natural blinking, ear movement and expressive body language. Believable contact between animal paws and props. Realistic environmental movement and depth. No cut, no text, no speech, no extra animals, no human hands.`;
 }
-export function makeStoryboard(p) {
+export function makeStoryboard(p, targetDuration = 15) {
   const q = p.topic.toLowerCase();
   let preset = PRESETS.find((x) => x.species === p.species);
   if (p.species === "cats" && /grow|garden|slow|climate|nature|spring/.test(q))
@@ -279,7 +297,158 @@ export function makeStoryboard(p) {
     : isWork
       ? "At least the snacks shipped."
       : "Best enjoyed together.";
-  return [first, second, third];
+  const garden = preset.id === "greenhouse";
+  if (garden) {
+    second.action =
+      "The ginger cat nudges a tomato toward the edge of the potting bench. The white cat catches it gently with one paw. Both pause and look at the little tomato.";
+    third.action =
+      "The two cats settle beside the freshly watered seedlings. The ginger cat gently nudges the rescued tomato toward the white cat. Leaves sway in warm sunlight.";
+  }
+  const work = garden
+    ? "potting bench"
+    : p.species === "dogs"
+      ? "bakery workbench"
+      : "noodle counter";
+  const items = garden
+    ? "seedlings and terracotta pots"
+    : p.species === "dogs"
+      ? "dough and pastries"
+      : "bowls and noodles";
+  const a = p.cast.first,
+    b = p.cast.second;
+  const beats = [
+    first,
+    {
+      title: "A little plan",
+      action: `${a} studies the ${items}. ${b} sits close by and follows its gaze, then gives an encouraging head tilt.`,
+      caption: "First, a little plan.",
+    },
+    {
+      title: "Getting ready",
+      action: `${a} gently adjusts a small item on the ${work}. ${b} leans forward to inspect it. Both keep their paws resting naturally on the work surface.`,
+      caption: "Two paws are better than one.",
+    },
+    {
+      title: "The first attempt",
+      action: `${a} begins working carefully with the ${items}. ${b} watches closely, then slowly reaches forward to help.`,
+      caption: "How hard could this be?",
+    },
+    second,
+    {
+      title: "That look",
+      action: `${a} stops and turns its head toward ${b}. ${b} blinks slowly, glances down at the ${work}, and tilts its head as if nothing happened.`,
+      caption: "We meant to do that.",
+    },
+    {
+      title: "A helping paw",
+      action: `${b} carefully nudges a small item within reach of ${a}. ${a} steadies it with a paw. They work side by side at the ${work}.`,
+      caption: "Good thing we have each other.",
+    },
+    {
+      title: "A second try",
+      action: `${a} resumes working more slowly with the ${items}. ${b} sits beside it, watching the movement closely and making one small helpful adjustment.`,
+      caption: "A little slower this time.",
+    },
+    {
+      title: "Finding a rhythm",
+      action: `Both animals work calmly together at the ${work}. ${a} pauses to inspect their progress while ${b} leans in with quiet curiosity.`,
+      caption: "Now we’re getting somewhere.",
+    },
+    {
+      title: "The reveal",
+      action: `Both animals step slightly back from the ${items} to admire their work. ${b} looks up at ${a}, ears lifting with excitement.`,
+      caption: "Small paws. Big moment.",
+    },
+    {
+      title: "Time to share",
+      action: `${a} gently nudges the finished result toward ${b}. ${b} leans in, then turns back toward its companion with a contented expression.`,
+      caption: "Success tastes better together.",
+    },
+    third,
+  ];
+  const target = FILM_LENGTHS.includes(Number(targetDuration))
+    ? Number(targetDuration)
+    : 30;
+  const indices =
+    target === 15
+      ? [0, 4, 11]
+      : target === 30
+        ? [0, 2, 4, 6, 9, 11]
+        : beats.map((_, i) => i);
+  return indices.map((index, i) => ({
+    ...newShot(preset, false),
+    ...beats[index],
+    id: uid(),
+    video: null,
+    needsFrame: true,
+    setting:
+      beats[index].setting ||
+      `${preset.place}, ${i % 2 ? "intimate two-shot at the " + work : "medium two-shot with layered scenery"}`,
+    camera: i === indices.length - 1 ? "locked" : i % 2 ? "drift" : "push",
+    sourceDuration: 5,
+    in: 0,
+    out: 5,
+    duration: 5,
+  }));
+}
+
+export function extendStoryboard(
+  p,
+  targetDuration = 30,
+  mode = "continuation",
+) {
+  const current = durationOf(p),
+    target = Number(targetDuration);
+  if (
+    !Number.isFinite(target) ||
+    target > MAX_FILM_SECONDS ||
+    target - current < 2
+  )
+    throw new Error(
+      "Choose a target at least two seconds longer, up to two minutes.",
+    );
+  const count = Math.ceil((target - current) / 5);
+  if (p.shots.length + count > MAX_SHOTS)
+    throw new Error(
+      `This plan would exceed ${MAX_SHOTS} shots. Remove unused shots or choose a shorter target.`,
+    );
+  const last = selectedShots(p).at(-1);
+  if (!last)
+    throw new Error("Include at least one shot before extending the film.");
+  const beats = makeStoryboard(p, 60);
+  const duration = (target - current) / count;
+  const continuations = [
+    `${p.cast.first} continues the activity already underway, moving slowly and naturally. ${p.cast.second} watches closely and leans in to help.`,
+    `${p.cast.second} makes a small helpful adjustment to a prop already in the scene. ${p.cast.first} pauses and looks toward its companion.`,
+    `Both animals pause. ${p.cast.second} tilts its head and blinks; ${p.cast.first} gives a curious sideways glance before returning to their activity.`,
+    `${p.cast.first} carefully resumes the shared activity. ${p.cast.second} steadies an existing prop with a paw. Keep every object in its established position.`,
+    `The two animals settle side by side and inspect their progress. ${p.cast.second} leans closer, then looks up at ${p.cast.first}.`,
+    `Both animals relax together, sharing a quiet, contented glance. Subtle breathing, blinking and ear movement; the scene comes to a gentle close.`,
+  ];
+  let parent = last;
+  return Array.from({ length: count }, (_, i) => {
+    const beat = beats[Math.round(((i + 1) / count) * (beats.length - 1))];
+    const s = {
+      ...beat,
+      id: uid(),
+      duration,
+      sourceDuration: duration,
+      in: 0,
+      out: duration,
+    };
+    if (mode === "continuation")
+      Object.assign(s, {
+        title: `Continuation ${i + 1}`,
+        setting: last.setting,
+        image: last.image,
+        action: continuations[Math.min(5, Math.floor((i * 6) / count))],
+        camera: "locked",
+        continueFrom: parent.id,
+        needsFrame: false,
+      });
+    parent = s;
+    return s;
+  });
 }
 export function subtitleFile(p) {
   let time = 0;
@@ -290,7 +459,7 @@ export function subtitleFile(p) {
   return selectedShots(p)
     .map((s, i) => {
       const start = time;
-      time += s.out - s.in;
+      time += shotFrames(s) / EXPORT_FPS;
       return `${i + 1}\n${stamp(start)} --> ${stamp(time)}\n${s.caption}\n`;
     })
     .join("\n");

@@ -2383,3 +2383,139 @@ footer .text-button,
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+
+/* Longer stories */
+.sequence-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 18px 20px;
+  margin: 18px 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.sequence-progress > div {
+  flex: 1;
+  max-width: 540px;
+}
+.sequence-progress strong,
+.sequence-progress span {
+  display: block;
+}
+.sequence-progress strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+.sequence-progress span {
+  margin: 4px 0 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.sequence-progress progress {
+  display: block;
+  height: 5px;
+  margin: 0;
+}
+.length-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px;
+  background: var(--raised);
+  border-radius: 12px;
+  margin-bottom: 22px;
+}
+.length-summary span {
+  color: var(--muted);
+}
+.length-summary strong {
+  font-size: 22px;
+  color: var(--accent);
+}
+.queue-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 22px;
+}
+.queue-summary div {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 10px;
+  text-align: center;
+}
+.queue-summary strong {
+  display: block;
+  font-size: 26px;
+  color: var(--accent);
+}
+.queue-summary span {
+  display: block;
+  font-size: 14px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.queue-list {
+  padding-left: 26px;
+  max-height: 230px;
+  overflow-y: auto;
+}
+.queue-list li {
+  padding: 8px 0 12px 6px;
+}
+.queue-list strong,
+.queue-list span {
+  display: block;
+}
+.queue-list strong {
+  font-size: 16px;
+  font-weight: 500;
+}
+.queue-list span {
+  color: var(--muted);
+  font-size: 14px;
+  margin-top: 4px;
+}
+#queueProgress {
+  margin: 0 0 12px;
+}
+.section-actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 760px) {
+  .sequence-progress {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 16px;
+    padding: 16px;
+  }
+  .sequence-progress > div {
+    max-width: none;
+  }
+  .sequence-progress .button {
+    justify-content: center;
+  }
+  .section-heading {
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .section-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .queue-summary {
+    gap: 7px;
+  }
+  .queue-summary span {
+    font-size: 14px;
+  }
+  .length-summary {
+    padding: 16px;
+  }
+  .length-summary strong {
+    font-size: 19px;
+  }
+}
